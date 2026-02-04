@@ -83,9 +83,14 @@
         <a th:href="@{/}"><i class="fa fa-wallet"></i> Dashboard</a>
         <a th:href="@{/performance}"><i class="fa fa-chart-bar"></i> Performance</a>
         <a th:href="@{/market}" class="active"><i class="fa fa-search"></i> Market Lookup</a>
+        <a th:href="@{/logout}"><i class="fa fa-sign-out-alt"></i> Logout</a>
     </div>
 
     <div class="main">
+        <div style="margin-bottom: 30px;">
+            <h1>Market Lookup</h1>
+            <div style="font-size: 14px; color: var(--text-muted); margin-top: 4px;">Welcome back, <span sec:authentication="name"></span>!</div>
+        </div>
         <div class="search-container">
             <div class="search-bar">
                 <i class="fa fa-search"></i>
@@ -104,6 +109,12 @@
                     <div class="stat-item"><span>Market Cap</span><b id="price-mktcap">--</b></div>
                     <div class="stat-item"><span>Day High</span><b id="price-high" class="up">$0.00</b></div>
                     <div class="stat-item"><span>Day Low</span><b id="price-low" class="down">$0.00</b></div>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <button id="watchlist-btn" class="btn-report" onclick="addToWatchlist()" style="width: 100%; background: var(--green);">
+                        <i class="fa fa-plus"></i> Add to Watchlist
+                    </button>
                 </div>
             </div>
 
@@ -223,6 +234,33 @@
     });
 
     document.addEventListener('click', (e) => { if(!input.contains(e.target)) list.style.display = 'none'; });
+
+    function addToWatchlist() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const symbol = urlParams.get('symbol') || 'AAPL';
+        
+        fetch('/api/trade/watchlist/add', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ symbol: symbol.toUpperCase() })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if(data.success) {
+                const btn = document.getElementById('watchlist-btn');
+                btn.innerHTML = '<i class="fa fa-check"></i> Added to Watchlist';
+                btn.style.background = 'var(--accent)';
+                btn.disabled = true;
+            } else {
+                alert("Error: " + data.message);
+            }
+        })
+        .catch(err => {
+            console.error("Add to watchlist error:", err);
+            alert("Failed to add to watchlist. Please try again.");
+        });
+        .catch(err => console.error("Watchlist Error:", err));
+    }
 
     window.onload = init;
 </script>

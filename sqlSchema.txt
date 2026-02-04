@@ -1,0 +1,53 @@
+CREATE DATABASE IF NOT EXISTS stockview_db;
+USE stockview_db;
+
+-- 1. Users Table
+-- Stores account info and the "Buying Power" (cashBalance)
+CREATE TABLE users (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    cash_balance DECIMAL(19, 4) DEFAULT 100000.0000,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Holdings Table
+-- Stores the current stocks owned by the user. 
+-- Maps to the 'Portfolio Overview' table in Dashboard.html.
+CREATE TABLE holdings (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    stock_symbol VARCHAR(10) NOT NULL,
+    quantity INT NOT NULL,
+    cost_basis DECIMAL(19, 4) NOT NULL, -- Total amount spent to acquire these shares
+    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    UNIQUE KEY unique_user_stock (user_id, stock_symbol)
+);
+
+-- 3. Watchlist Table
+-- Stores symbols the user is tracking. 
+-- Maps to the 'Watchlist Sentiment' tab in Performance.html.
+CREATE TABLE watchlist (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    stock_symbol VARCHAR(10) NOT NULL,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    UNIQUE KEY unique_user_watchlist (user_id, stock_symbol)
+);
+
+-- 4. Transactions Table (Audit Log)
+-- Records every buy/sell for the 'Performance' reporting.
+CREATE TABLE transactions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    stock_symbol VARCHAR(10) NOT NULL,
+    transaction_type ENUM('BUY', 'SELL') NOT NULL,
+    quantity INT NOT NULL,
+    price_per_share DECIMAL(19, 4) NOT NULL,
+    total_amount DECIMAL(19, 4) NOT NULL,
+    transaction_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);

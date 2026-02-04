@@ -51,6 +51,7 @@
         .badge { padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
         .badge-bullish { background: rgba(52, 211, 153, 0.15); color: var(--green); }
         .badge-bearish { background: rgba(248, 113, 113, 0.15); color: var(--red); }
+        .badge-neutral { background: rgba(148, 163, 184, 0.15); color: var(--neutral); }
         
         /* Buttons */
         .btn-report { background: var(--accent); color: var(--bg); border: none; padding: 12px 24px; border-radius: 12px; font-weight: 700; cursor: pointer; }
@@ -77,12 +78,18 @@
         <a th:href="@{/}"><i class="fa fa-wallet"></i> Dashboard</a>
         <a th:href="@{/performance}" class="active"><i class="fa fa-chart-bar"></i> Performance</a>
         <a th:href="@{/market}"><i class="fa fa-search"></i> Market Lookup</a>
+        <a th:href="@{/logout}"><i class="fa fa-sign-out-alt"></i> Logout</a>
     </div>
 
     <div class="main">
+        <div style="margin-bottom: 30px;">
+            <h1>Performance Analytics</h1>
+            <div style="font-size: 14px; color: var(--text-muted); margin-top: 4px;">Welcome back, <span sec:authentication="name"></span>!</div>
+        </div>
         <div class="tabs">
             <div class="tab active" onclick="toggleView('holdings')">Holdings Analysis</div>
             <div class="tab" onclick="toggleView('watchlist')">Watchlist Sentiment</div>
+            <div class="tab" onclick="toggleView('transactions')">Transaction History</div>
         </div>
 
         <div class="metrics-grid">
@@ -105,7 +112,7 @@
 
         <div class="card">
             <table id="stocks-table">
-                <thead>
+                <thead id="table-header">
                     <tr>
                         <th>Asset</th>
                         <th>Sentiment</th>
@@ -142,16 +149,10 @@
     let activeSymbol = '';
     let activeAction = '';
 
-    // MOCK DATA (In real Spring Boot, this would come from Thymeleaf ${performanceHoldings})
-    const myHoldings = [
-        { symbol: 'AAPL', name: 'Apple Inc.', qty: 10, cost: 1500.00 },
-        { symbol: 'TSLA', name: 'Tesla, Inc.', qty: 5, cost: 800.00 }
-    ];
-
-    const myWatchlist = [
-        { symbol: 'NVDA', name: 'Nvidia Corp.', qty: 0, cost: 0 },
-        { symbol: 'BTC-USD', name: 'Bitcoin', qty: 0, cost: 0 }
-    ];
+    // Data from Spring Boot
+    const myHoldings = /*[[${holdingsData}]]*/ ;
+    const myWatchlist = /*[[${watchlistSymbols}]]*/ ;
+    const myTransactions = /*[[${transactionsData}]]*/ ;
 
     function toggleView(view) {
         currentView = view;
@@ -162,10 +163,67 @@
 
     async function renderTable() {
         const body = document.getElementById('table-body');
-        const data = currentView === 'holdings' ? myHoldings : myWatchlist;
+        const header = document.getElementById('table-header');
+        
+        if (currentView === 'transactions') {
+            header.innerHTML = `
+                <tr>
+                    <th>Date</th>
+                    <th>Asset</th>
+                    <th>Type</th>
+                    <th>Quantity</th>
+                    <th>Price</th>
+                    <th>Total</th>
+                </tr>
+            `;
+            body.innerHTML = '';
+            myTransactions.forEach(item => {
+                const row = document.createElement('tr');
+                const dateStr = item.transactionDate ? new Date(item.transactionDate).toLocaleString() : 'N/A';
+                row.innerHTML = `
+                    <td>${dateStr}</td>
+                    <td><span class="symbol-tag">${item.stockSymbol}</span></td>
+                    <td><span class="badge ${item.transactionType === 'BUY' ? 'badge-bullish' : 'badge-bearish'}">${item.transactionType}</span></td>
+                    <td>${item.quantity}</td>
+                    <td>$${parseFloat(item.pricePerShare).toFixed(2)}</td>
+                    <td style="font-weight: 700;">$${parseFloat(item.totalAmount).toFixed(2)}</td>
+                `;
+                body.appendChild(row);
+            });
+            return;
+        }
+
+        let data = [];
+        if (currentView === 'holdings') {
+            data = myHoldings.map(h => ({
+                symbol: h.stockSymbol,
+                name: h.stockSymbol,
+                qty: h.quantity,
+                cost: parseFloat(h.costBasis)
+            }));
+        } else {
+            data = myWatchlist.map(symbol => ({
+                symbol: symbol,
+                name: symbol,
+                qty: 0,
+                cost: 0
+            }));
+        }
+
         body.innerHTML = '';
 
         // UI Header adjustments
+        header.innerHTML = `
+            <tr>
+                <th>Asset</th>
+                <th>Sentiment</th>
+                <th>Live Price</th>
+                <th class="holdings-only">Market Value</th>
+                <th class="holdings-only">Total Gain/Loss</th>
+                <th style="text-align: right;">Quick Trade / Actions</th>
+            </tr>
+        `;
+        
         const holdingCols = document.querySelectorAll('.holdings-only');
         holdingCols.forEach(col => col.style.display = (currentView === 'holdings' ? 'table-cell' : 'none'));
 
@@ -193,6 +251,21 @@
             fetchInitialData(item.symbol, item.qty, item.cost);
         });
         
+        // Calculate summary for holdings
+        if (currentView === 'holdings') {
+            setTimeout(() => {
+                let totalPl = 0;
+                data.forEach(item => {
+                    const plEl = document.getElementById(`pl-${item.symbol}`);
+                    const pl = parseFloat(plEl.innerText.replace('$', ''));
+                    if (!isNaN(pl)) totalPl += pl;
+                });
+                document.getElementById('summary-total-pl').innerText = `${totalPl >= 0 ? '+' : ''}$${totalPl.toFixed(2)}`;
+                document.getElementById('summary-trend').innerText = totalPl >= 0 ? 'Bullish' : 'Bearish';
+                document.getElementById('summary-trend').className = `metric-value ${totalPl >= 0 ? 'up' : 'down'}`;
+            }, 2000); // Wait for prices to load
+        }
+        
         setupWebSocket(data.map(d => d.symbol));
     }
 
@@ -202,15 +275,10 @@
         const qData = await qRes.json();
         updateRowNumbers(sym, qData.c, qty, cost);
 
-        // Sentiment
-        const sRes = await fetch(`https://finnhub.io/api/v1/news-sentiment?symbol=${sym}&token=${FINNHUB_KEY}`);
-        const sData = await sRes.json();
+        // Sentiment - Mock for free tier
         const badge = document.getElementById(`sent-${sym}`);
-        if(sData.sentiment) {
-            const isBull = sData.sentiment.bullishPercent > 0.5;
-            badge.innerText = isBull ? 'Bullish' : 'Bearish';
-            badge.className = `badge ${isBull ? 'badge-bullish' : 'badge-bearish'}`;
-        }
+        badge.innerText = 'Neutral';
+        badge.className = `badge badge-neutral`;
     }
 
     function updateRowNumbers(sym, price, qty, cost) {
@@ -243,12 +311,23 @@
     }
 
     function removeStock(sym) {
-        const index = myWatchlist.findIndex(x => x.symbol === sym);
-        if(index > -1) {
-            myWatchlist.splice(index, 1);
-            renderTable();
-            // In real app: fetch(`/api/watchlist/remove/${sym}`, { method: 'DELETE' });
-        }
+        fetch('/api/trade/watchlist/remove', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ symbol: sym })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if(data.success) {
+                window.location.reload();
+            } else {
+                alert("Error: " + data.message);
+            }
+        })
+        .catch(err => {
+            console.error("Remove error:", err);
+            alert("Failed to remove from watchlist. Please try again.");
+        });
     }
 
     function openTrade(sym, action) {
@@ -263,11 +342,91 @@
 
     function confirmTrade() {
         const qty = document.getElementById('tradeQty').value;
-        alert(`Order confirmed: ${activeAction.toUpperCase()} ${qty} shares of ${activeSymbol}. Redirecting to dashboard...`);
-        window.location.href = '/'; // Goes back to Dashboard
+        const endpoint = activeAction === 'buy' ? '/api/trade/buy' : '/api/trade/sell';
+        
+        fetch(endpoint, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ 
+                symbol: activeSymbol, 
+                quantity: parseInt(qty) 
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if(data.success) {
+                window.location.href = '/'; // Goes back to Dashboard
+            } else {
+                alert("Error: " + data.message);
+            }
+        })
+        .catch(err => console.error("Trade Error:", err));
     }
 
     window.onload = renderTable;
+
+    function generatePDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        
+        doc.setFontSize(20);
+        doc.text('Stock Portfolio Statement', 20, 20);
+        doc.setFontSize(12);
+        doc.text('Generated on: ' + new Date().toLocaleDateString(), 20, 30);
+        
+        let yPosition = 40;
+        
+        if (currentView === 'holdings') {
+            doc.text('Holdings Summary:', 20, yPosition);
+            yPosition += 10;
+            
+            const tableData = [];
+            myHoldings.forEach(h => {
+                tableData.push([
+                    h.stockSymbol,
+                    h.quantity,
+                    '$' + (parseFloat(h.costBasis) / h.quantity).toFixed(2)
+                ]);
+            });
+            
+            doc.autoTable({
+                head: [['Symbol', 'Quantity', 'Avg Cost Basis']],
+                body: tableData,
+                startY: yPosition
+            });
+        } else if (currentView === 'watchlist') {
+            doc.text('Watchlist:', 20, yPosition);
+            yPosition += 10;
+            
+            const tableData = myWatchlist.map(w => [w.stockSymbol]);
+            
+            doc.autoTable({
+                head: [['Symbol']],
+                body: tableData,
+                startY: yPosition
+            });
+        } else if (currentView === 'transactions') {
+            doc.text('Transaction History:', 20, yPosition);
+            yPosition += 10;
+            
+            const tableData = myTransactions.map(t => [
+                new Date(t.transactionDate).toLocaleString(),
+                t.stockSymbol,
+                t.transactionType,
+                t.quantity,
+                '$' + parseFloat(t.pricePerShare).toFixed(2),
+                '$' + parseFloat(t.totalAmount).toFixed(2)
+            ]);
+            
+            doc.autoTable({
+                head: [['Date', 'Symbol', 'Type', 'Quantity', 'Price', 'Total']],
+                body: tableData,
+                startY: yPosition
+            });
+        }
+        
+        doc.save('portfolio-statement.pdf');
+    }
 </script>
 </body>
 </html>
